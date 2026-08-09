@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wiki Perdida — Núcleo de Conhecimento</title>
+<style>
+  :root {
+    --r-sm: 6px; --r-md: 10px;
+    --sp-1: 0.5rem; --sp-2: 1rem; --sp-3: 1.5rem; --sp-4: 2rem;
+    --fs-xs: 0.7rem; --fs-sm: 0.8rem; --fs-base: 0.85rem; --fs-lg: 1rem;
+    --glass-bg: linear-gradient(155deg, rgba(30,50,66,0.48), rgba(14,24,32,0.36));
+    --glass-border: 1px solid rgba(79,240,255,0.16);
+    --glass-border-top: 1px solid rgba(160,230,255,0.35);
+    --glass-shadow: 0 8px 32px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.06);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #05070a; color: #d8e6f0; font-family: 'Courier New', monospace; overflow-x: hidden; }
+  #scene { width: 100%; height: 100vh; position: relative; }
+  #scene canvas { display: block; }
+  .label {
+    position: absolute; font-size: var(--fs-xs); letter-spacing: 0.5px; color: #a8dbe8;
+    text-shadow: 0 0 6px rgba(79,240,255,0.7); pointer-events: none; white-space: nowrap;
+    transform: translate(-50%, -50%); transition: opacity 0.2s;
+  }
+  .label.hi { color: #ffb3ba; text-shadow: 0 0 8px rgba(255,79,94,0.8); }
+  .hero-overlay { position: absolute; top: 0; left: 0; right: 0; padding: var(--sp-4) var(--sp-3) 0; text-align: center; pointer-events: none; z-index: 2; }
+  .eyebrow { font-size: var(--fs-xs); letter-spacing: 4px; color: #4ff0ff; text-shadow: 0 0 12px rgba(79,240,255,0.6); opacity: 0; animation: fadein 1.2s ease forwards 0.2s; }
+  h1 { font-size: clamp(1.8rem, 5vw, 3.2rem); font-weight: 400; letter-spacing: 3px; color: #eafcff; text-shadow: 0 0 20px rgba(79,240,255,0.35); margin-top: var(--sp-1); opacity: 0; animation: fadein 1.2s ease forwards 0.5s; }
+  .hero-sub { font-size: var(--fs-base); color: #6b8494; letter-spacing: 1px; margin-top: var(--sp-1); opacity: 0; animation: fadein 1.2s ease forwards 0.9s; }
+  @keyframes fadein { to { opacity: 1; } }
+  .scroll-hint { position: absolute; bottom: var(--sp-3); left: 50%; transform: translateX(-50%); font-size: var(--fs-xs); color: #3d5566; letter-spacing: 2px; z-index: 2; animation: bob 2s ease-in-out infinite; }
+  @keyframes bob { 0%,100% { transform: translate(-50%,0); } 50% { transform: translate(-50%,8px); } }
+
+  .island-panel {
+    position: absolute; left: 4%; bottom: 14%; max-width: 280px;
+    background: var(--glass-bg); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: var(--glass-border); border-top: var(--glass-border-top);
+    border-radius: var(--r-md); padding: var(--sp-2) 1.2rem;
+    box-shadow: var(--glass-shadow);
+    opacity: 0; animation: fadein 1.2s ease forwards 1.3s;
+    z-index: 2;
+  }
+  .island-panel-title { font-size: var(--fs-xs); letter-spacing: 1.5px; color: #4ff0ff; text-transform: uppercase; margin-bottom: var(--sp-1); }
+  .island-panel-text { font-size: var(--fs-xs); line-height: 1.6; color: #b8ccd8; margin-bottom: var(--sp-1); }
+  .island-panel-services { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .island-panel-services span {
+    font-size: 0.62rem; letter-spacing: 0.5px; color: #a8dbe8;
+    border: 1px solid rgba(79,240,255,0.25); border-radius: 3px;
+    padding: 0.2rem 0.5rem; background: rgba(79,240,255,0.06);
+  }
+  @media (max-width: 700px) { .island-panel { display: none; } }
+
+  .container { max-width: 900px; margin: 0 auto; padding: var(--sp-4) 1rem 4rem; position: relative; z-index: 2; }
+  .section { margin-bottom: var(--sp-4); }
+  .panel {
+    background: var(--glass-bg); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: var(--glass-border); border-top: var(--glass-border-top);
+    border-radius: var(--r-md); padding: var(--sp-3);
+    box-shadow: var(--glass-shadow);
+  }
+  .panel-title { font-size: var(--fs-lg); color: #4ff0ff; letter-spacing: 1px; margin-bottom: var(--sp-2); text-transform: uppercase; font-weight: 700; }
+  .panel-subtitle { font-size: var(--fs-sm); color: #8fa9b8; letter-spacing: 0.5px; margin: var(--sp-3) 0 var(--sp-2); text-transform: uppercase; }
+  .divider { border: none; border-top: 1px solid rgba(79,240,255,0.12); margin: var(--sp-3) 0; }
+
+  .ask-row { display: flex; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+  .ask-row input {
+    flex: 1; background: rgba(6,14,20,0.55); backdrop-filter: blur(6px);
+    border: 1px solid rgba(79,240,255,0.2); color: #d8e6f0;
+    padding: 0 var(--sp-2); height: 46px; border-radius: var(--r-sm); font-family: inherit; font-size: var(--fs-base);
+  }
+  .ask-row input:focus { outline: none; border-color: #4ff0ff; box-shadow: 0 0 0 3px rgba(79,240,255,0.12); }
+  .ask-row button {
+    background: linear-gradient(155deg, rgba(20,60,72,0.6), rgba(10,30,38,0.6));
+    backdrop-filter: blur(6px);
+    border: 1px solid rgba(79,240,255,0.5); border-top: 1px solid rgba(160,230,255,0.6);
+    color: #4ff0ff; padding: 0 var(--sp-3); height: 46px; min-width: 128px;
+    border-radius: var(--r-sm); font-family: inherit; font-size: var(--fs-sm); font-weight: 700; letter-spacing: 1px; cursor: pointer;
+    box-shadow: 0 4px 16px rgba(79,240,255,0.12);
+  }
+  .ask-row button:hover { background: linear-gradient(155deg, rgba(30,80,96,0.7), rgba(14,40,50,0.7)); }
+  .ask-row button:disabled { opacity: 0.4; cursor: wait; }
+  .ask-examples { font-size: var(--fs-xs); color: #4a6577; margin-bottom: var(--sp-2); line-height: 1.8; }
+  .ask-examples span { color: #4ff0ff; cursor: pointer; text-decoration: underline; margin: 0 2px; }
+  .answer-box {
+    border-left: 2px solid #4ff0ff; padding: var(--sp-2);
+    background: rgba(6,14,20,0.5); backdrop-filter: blur(4px);
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    font-size: var(--fs-base); line-height: 1.7; color: #c8dae4; min-height: 40px;
+  }
+  .answer-box .modo { font-size: var(--fs-xs); color: #4ff0ff; letter-spacing: 1px; margin-bottom: var(--sp-1); text-transform: uppercase; font-weight: 700; }
+  .answer-box .fontes { font-size: var(--fs-xs); color: #6b8494; margin-top: var(--sp-1); }
+  .answer-box .fontes b { color: #a8c0cf; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); margin-bottom: var(--sp-3); }
+  .card {
+    background: var(--glass-bg); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: var(--glass-border); border-top: var(--glass-border-top);
+    border-radius: var(--r-md); padding: var(--sp-2);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06);
+  }
+  .card.alert {
+    border: 1px solid rgba(255,79,94,0.25); border-top: 1px solid rgba(255,160,170,0.4);
+    background: linear-gradient(155deg, rgba(66,30,34,0.5), rgba(32,14,16,0.35));
+    box-shadow: 0 8px 24px rgba(120,20,25,0.25), inset 0 1px 0 rgba(255,255,255,0.05);
+  }
+  .card-label { font-size: var(--fs-xs); color: #6b8494; letter-spacing: 1px; text-transform: uppercase; margin-bottom: var(--sp-1); }
+  .card-value { font-size: 1.5rem; color: #4ff0ff; text-shadow: 0 0 6px rgba(79,240,255,0.3); font-weight: 700; }
+  .card.alert .card-value { color: #ff4f5e; text-shadow: 0 0 6px rgba(255,79,94,0.4); }
+  .card-unit { font-size: var(--fs-xs); color: #6b8494; font-weight: 400; }
+
+  .bar-row { display: flex; align-items: center; gap: var(--sp-1); margin-bottom: var(--sp-1); }
+  .bar-label { width: 38%; min-width: 0; font-size: var(--fs-xs); color: #a8c0cf; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-track { flex: 1; background: #0f1c26; height: 16px; border-radius: 3px; overflow: hidden; }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, #1a5a6e, #4ff0ff); }
+  .bar-fill.hi { background: linear-gradient(90deg, #7a1a24, #ff4f5e); }
+  .bar-fill.biz { background: linear-gradient(90deg, #1a5e3a, #4fffa0); }
+  .bar-val { width: 78px; text-align: right; font-size: var(--fs-xs); color: #d8e6f0; flex-shrink: 0; }
+  @media (max-width: 560px) { .bar-label { width: 34%; font-size: 0.62rem; } .bar-val { width: 60px; font-size: 0.62rem; } }
+
+  .card.biz { border: 1px solid rgba(79,255,160,0.22); border-top: 1px solid rgba(160,255,200,0.4); background: linear-gradient(155deg, rgba(20,60,42,0.5), rgba(10,32,20,0.35)); box-shadow: 0 8px 24px rgba(20,90,50,0.2), inset 0 1px 0 rgba(255,255,255,0.05); }
+  .card.biz .card-value { color: #4fffa0; text-shadow: 0 0 6px rgba(79,255,160,0.35); }
+  .panel-title.biz { color: #4fffa0; }
+
+  .reco { border-left: 2px solid #4ff0ff; padding-left: var(--sp-2); font-size: var(--fs-base); color: #a8c0cf; line-height: 1.7; }
+  .reco strong { color: #4ff0ff; }
+  footer { text-align: center; color: #3d5566; font-size: var(--fs-xs); margin-top: var(--sp-3); letter-spacing: 1px; line-height: 1.8; }
+</style>
+</head>
+<body>
+
+<div id="scene">
+  <div class="hero-overlay">
+    <div class="eyebrow">BOOTCAMP NUBLIFY — DIO</div>
+    <h1>WIKI PERDIDA</h1>
+    <div class="hero-sub">10 serviços AWS orquestrados — RAG + Text-to-SQL, roteados por IA</div>
+  </div>
+  <div id="labels"></div>
+  <div class="island-panel">
+    <div class="island-panel-title">Desafio Bootcamp Nublify — DIO × AWS</div>
+    <p class="island-panel-text">
+      Núcleo de conhecimento construído 100% com serviços AWS, que transforma atas de
+      reunião (PDF e imagem escaneada) e planilhas de CRM em respostas em linguagem
+      natural, sempre citando a fonte — RAG e Text-to-SQL orquestrados por IA.
+    </p>
+    <div class="island-panel-services">
+      <span>S3</span><span>Lambda</span><span>Textract</span><span>Bedrock</span>
+      <span>OpenSearch</span><span>DynamoDB</span><span>Athena</span><span>Glue</span>
+      <span>Cognito</span><span>CloudTrail</span>
+    </div>
+  </div>
+  <div class="scroll-hint">▼ role para perguntar e ver o custo</div>
+</div>
+
+<div class="container">
+
+  <div class="panel section">
+    <div class="panel-title">Perguntar à Wiki</div>
+    <div class="ask-row">
+      <input type="text" id="pergunta" placeholder="Pergunte sobre as reuniões ou o CRM...">
+      <button id="btnPerguntar" onclick="perguntar()">CONSULTAR</button>
+    </div>
+    <div class="ask-examples">
+      Exemplos:
+      <span onclick="exemplo(this)">quem participou da reunião?</span> ·
+      <span onclick="exemplo(this)">qual o valor total por região?</span> ·
+      <span onclick="exemplo(this)">quais foram as decisões da reunião?</span>
+    </div>
+    <div class="answer-box" id="resposta">Faça uma pergunta acima — o sistema decide sozinho se busca nos documentos (RAG) ou consulta o CRM (SQL).</div>
+  </div>
+
+  <div class="panel section">
+    <div class="panel-title biz">Pipeline comercial</div>
+    <div class="grid">
+      <div class="card biz"><div class="card-label">Pipeline total (4 regiões)</div><div class="card-value">R$ 29,2M</div></div>
+      <div class="card biz"><div class="card-label">Maior região</div><div class="card-value">Sudeste</div></div>
+      <div class="card biz"><div class="card-label">Oportunidades no CRM</div><div class="card-value">240</div></div>
+    </div>
+    <div class="panel-subtitle">Valor bruto por região</div>
+    <div class="bar-row"><div class="bar-label">Sudeste</div><div class="bar-track"><div class="bar-fill biz" style="width:100%"></div></div><div class="bar-val">R$ 14,0M</div></div>
+    <div class="bar-row"><div class="bar-label">Sul</div><div class="bar-track"><div class="bar-fill biz" style="width:44%"></div></div><div class="bar-val">R$ 6,2M</div></div>
+    <div class="bar-row"><div class="bar-label">Nordeste</div><div class="bar-track"><div class="bar-fill biz" style="width:38%"></div></div><div class="bar-val">R$ 5,3M</div></div>
+    <div class="bar-row"><div class="bar-label">Centro-Oeste</div><div class="bar-track"><div class="bar-fill biz" style="width:26%"></div></div><div class="bar-val">R$ 3,6M</div></div>
+    <p class="reco" style="margin-top: var(--sp-2); border-color: #4fffa0;">
+      Dado real, extraído via Text-to-SQL direto do CRM (<code>wiki_perdida_db.reunioes_crm</code>) —
+      pergunte "qual o valor total por região?" no painel acima pra ver o sistema calcular isso ao vivo.
+    </p>
+  </div>
+
+  <div class="panel section">
+    <div class="panel-title">Custo mensal</div>
+
+    <div class="grid">
+      <div class="card"><div class="card-label">Custo real de uso</div><div class="card-value">US$ 0,01<span class="card-unit">/mês</span></div></div>
+      <div class="card alert"><div class="card-label">OpenSearch (2 OCU, 24/7)</div><div class="card-value">US$ 350,40<span class="card-unit">/mês</span></div></div>
+      <div class="card"><div class="card-label">Total estimado</div><div class="card-value">US$ 350,41<span class="card-unit">/mês</span></div></div>
+    </div>
+
+    <div class="panel-subtitle">Por serviço</div>
+    <div class="bar-row"><div class="bar-label">OpenSearch Serverless</div><div class="bar-track"><div class="bar-fill hi" style="width:100%"></div></div><div class="bar-val">$350,40</div></div>
+    <div class="bar-row"><div class="bar-label">Textract</div><div class="bar-track"><div class="bar-fill" style="width:2%"></div></div><div class="bar-val">$0,009</div></div>
+    <div class="bar-row"><div class="bar-label">Bedrock</div><div class="bar-track"><div class="bar-fill" style="width:1%"></div></div><div class="bar-val">$0,001</div></div>
+    <div class="bar-row"><div class="bar-label">Athena</div><div class="bar-track"><div class="bar-fill" style="width:0.5%"></div></div><div class="bar-val">$0,00005</div></div>
+    <div class="bar-row"><div class="bar-label">Demais serviços</div><div class="bar-track"><div class="bar-fill" style="width:0%"></div></div><div class="bar-val">$0,00</div></div>
+
+    <hr class="divider">
+
+    <div class="panel-subtitle">Diagnóstico e recomendação</div>
+    <p class="reco">
+      Cada nó orbitando o núcleo é um serviço AWS real usado neste projeto — o
+      <strong>OpenSearch, em vermelho e maior</strong>, custa 350x mais que todo o resto somado.
+      Recomendação: apagar a collection após os testes, ou migrar para
+      <strong>Amazon S3 Vectors</strong> em produção — mesma arquitetura lógica, sem custo fixo de OCU.
+    </p>
+  </div>
+
+  <footer>WIKI-PERDIDA-AWS · S3 · LAMBDA · TEXTRACT · BEDROCK · OPENSEARCH · DYNAMODB · ATHENA · GLUE · COGNITO · CLOUDTRAIL</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const FUNCTION_URL = "https://7vzan5n3ewobtru6hfmjo3aat40apktl.lambda-url.us-east-1.on.aws/";
+
+function exemplo(el) {
+  document.getElementById('pergunta').value = el.textContent;
+  perguntar();
+}
+
+async function perguntar() {
+  const campo = document.getElementById('pergunta');
+  const btn = document.getElementById('btnPerguntar');
+  const box = document.getElementById('resposta');
+  const pergunta = campo.value.trim();
+  if (!pergunta) return;
+
+  btn.disabled = true;
+  box.innerHTML = '<span class="modo">CONSULTANDO...</span>';
+
+  try {
+    const resp = await fetch(FUNCTION_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pergunta })
+    });
+    const raw = await resp.json();
+    const dados = typeof raw.body === 'string' ? JSON.parse(raw.body) : raw;
+
+    const fontes = (dados.fontes || []).map(f => `<div>· ${f}</div>`).join('');
+    box.innerHTML = `
+      <div class="modo">${dados.modo || 'RESPOSTA'}</div>
+      <div>${(dados.resposta || 'Sem resposta.').replace(/\n/g, '<br>')}</div>
+      ${fontes ? `<div class="fontes"><b>Fontes:</b>${fontes}</div>` : ''}
+    `;
+  } catch (err) {
+    box.innerHTML = `<span style="color:#ff4f5e">Erro ao consultar: ${err.message}</span>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.getElementById('pergunta').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') perguntar();
+});
+
+const scene = new THREE.Scene();
+const container = document.getElementById('scene');
+const camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.1, 1000);
+camera.position.set(0, 3, 18);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(container.clientWidth, container.clientHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0x445566, 1.1));
+const sunLight = new THREE.DirectionalLight(0xfff2e0, 1.6);
+sunLight.position.set(6, 4, 8);
+scene.add(sunLight);
+
+// Núcleo — Terra texturizada
+const earthTexLoader = new THREE.TextureLoader();
+const earthTexture = earthTexLoader.load('https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg');
+const core = new THREE.Mesh(
+  new THREE.SphereGeometry(1.6, 48, 48),
+  new THREE.MeshPhongMaterial({ map: earthTexture, shininess: 6, specular: 0x223344 })
+);
+scene.add(core);
+
+const coreGlow = new THREE.Mesh(new THREE.SphereGeometry(1.72, 32, 32), new THREE.MeshBasicMaterial({ color: 0x4ff0ff, transparent: true, opacity: 0.10 }));
+scene.add(coreGlow);
+
+const starGeo = new THREE.BufferGeometry();
+const starPos = new Float32Array(900 * 3);
+for (let i = 0; i < 900 * 3; i++) starPos[i] = (Math.random() - 0.5) * 80;
+starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x335566, size: 0.06 }));
+scene.add(stars);
+
+// Gera o emblema (ícone) de cada serviço num canvas — cor oficial-ish por categoria AWS
+function criarEmblema(sigla, corFundo, corTexto) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = corFundo;
+  ctx.beginPath();
+  ctx.arc(64, 64, 60, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = corTexto;
+  ctx.font = 'bold 34px Courier New';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(sigla, 64, 68);
+  return new THREE.CanvasTexture(c);
+}
+
+// Ilha flutuante decorativa — ancora visual do painel informativo
+const islandGroup = new THREE.Group();
+islandGroup.position.set(-7.5, -4.2, 5);
+islandGroup.rotation.x = 0.1;
+
+const rocha = new THREE.Mesh(
+  new THREE.ConeGeometry(1.6, 1.4, 6),
+  new THREE.MeshStandardMaterial({ color: 0x3a3226, flatShading: true })
+);
+rocha.rotation.x = Math.PI;
+islandGroup.add(rocha);
+
+const grama = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.65, 1.5, 0.4, 6),
+  new THREE.MeshStandardMaterial({ color: 0x2f6b3a, flatShading: true })
+);
+grama.position.y = 0.55;
+islandGroup.add(grama);
+
+const farol = new THREE.Mesh(
+  new THREE.OctahedronGeometry(0.22, 0),
+  new THREE.MeshStandardMaterial({ color: 0x4ff0ff, emissive: 0x4ff0ff, emissiveIntensity: 1.1 })
+);
+farol.position.y = 1.1;
+islandGroup.add(farol);
+
+scene.add(islandGroup);
+
+// Todos os serviços AWS reais usados — tamanho/cor pelo custo real medido
+const servicos = [
+  { nome: 'OpenSearch',  sigla: 'OS', custo: 350.4, cor: '#ff4f5e', raio: 7.2, tam: 0.85, hi: true },
+  { nome: 'Bedrock',     sigla: 'BR', custo: 0.001, cor: '#7c4fff', raio: 5.0, tam: 0.55 },
+  { nome: 'Textract',    sigla: 'TX', custo: 0.009, cor: '#4f8cff', raio: 4.3, tam: 0.50 },
+  { nome: 'Athena',      sigla: 'AT', custo: 0,     cor: '#c04fff', raio: 5.8, tam: 0.45 },
+  { nome: 'Glue',        sigla: 'GL', custo: 0,     cor: '#4f7cff', raio: 6.2, tam: 0.42 },
+  { nome: 'DynamoDB',    sigla: 'DB', custo: 0,     cor: '#4f6cff', raio: 3.7, tam: 0.44 },
+  { nome: 'Lambda',      sigla: 'λ',  cor: '#ff9d4f', raio: 3.2, tam: 0.48 },
+  { nome: 'S3',          sigla: 'S3', cor: '#4fff8c', raio: 2.7, tam: 0.50 },
+  { nome: 'Cognito',     sigla: 'CG', custo: 0,     cor: '#ff4f9d', raio: 6.6, tam: 0.42 },
+  { nome: 'CloudTrail',  sigla: 'CT', custo: 0,     cor: '#8fa3b0', raio: 6.4, tam: 0.40 },
+];
+
+const orbitGroup = new THREE.Group();
+scene.add(orbitGroup);
+const labelsDiv = document.getElementById('labels');
+
+const nodes = servicos.map((s, i) => {
+  const angle = (i / servicos.length) * Math.PI * 2;
+  const tex = criarEmblema(s.sigla, s.cor, '#0a0a0a');
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  sprite.scale.set(s.tam, s.tam, 1);
+  sprite.userData = { raio: s.raio, angle, speed: 0.1 / Math.sqrt(s.raio), tiltY: (i % 2 === 0 ? 0.35 : -0.3) };
+  orbitGroup.add(sprite);
+
+  const curve = new THREE.EllipseCurve(0, 0, s.raio, s.raio, 0, Math.PI * 2);
+  const pts = curve.getPoints(64).map(p => new THREE.Vector3(p.x, 0, p.y));
+  const orbitLine = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: s.cor, transparent: true, opacity: 0.15 }));
+  orbitGroup.add(orbitLine);
+
+  const label = document.createElement('div');
+  label.className = 'label' + (s.hi ? ' hi' : '');
+  label.textContent = s.nome;
+  labelsDiv.appendChild(label);
+  sprite.userData.label = label;
+
+  return sprite;
+});
+
+let mouseX = 0, mouseY = 0;
+window.addEventListener('mousemove', (e) => {
+  mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
+  mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
+});
+
+const vec = new THREE.Vector3();
+let t = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  t += 0.01;
+
+  core.rotation.y += 0.0025;
+  coreGlow.scale.setScalar(1 + Math.sin(t * 1.5) * 0.03);
+
+  islandGroup.position.y = -4.2 + Math.sin(t * 0.6) * 0.15;
+  islandGroup.rotation.y += 0.001;
+  farol.material.emissiveIntensity = 0.9 + Math.sin(t * 2.5) * 0.4;
+
+  nodes.forEach((sprite) => {
+    const u = sprite.userData;
+    u.angle += u.speed * 0.05;
+    const x = Math.cos(u.angle) * u.raio;
+    const z = Math.sin(u.angle) * u.raio;
+    const y = Math.sin(u.angle * 1.3) * u.tiltY * u.raio * 0.25;
+    sprite.position.set(x, y, z);
+
+    vec.copy(sprite.position).applyMatrix4(orbitGroup.matrixWorld).project(camera);
+    const sx = (vec.x * 0.5 + 0.5) * container.clientWidth;
+    const sy = (-vec.y * 0.5 + 0.5) * container.clientHeight;
+    u.label.style.left = sx + 'px';
+    u.label.style.top = (sy - 22) + 'px';
+    u.label.style.opacity = vec.z < 1 ? '1' : '0';
+  });
+
+  orbitGroup.rotation.y += 0.001;
+  stars.rotation.y += 0.0002;
+
+  camera.position.x += (mouseX * 4 - camera.position.x) * 0.02;
+  camera.position.y += (3 - mouseY * 2 - camera.position.y) * 0.02;
+  camera.lookAt(0, 0, 0);
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = container.clientWidth / container.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(container.clientWidth, container.clientHeight);
+});
+</script>
+</body>
+</html>

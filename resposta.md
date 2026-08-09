@@ -1,471 +1,64 @@
-# 📝 Resposta do Laboratório: A Wiki Perdida dos Arquivos Corporativos
+# Resposta — Wiki Perdida
 
-> Preencha este arquivo com a sua proposta de solução.
->
-> Sua resposta deve explicar como transformar os documentos brutos da pasta `raw/` em uma Wiki Corporativa Inteligente, pesquisável e segura usando apenas serviços da AWS.
+## Quest 1 — O Mapa dos Arquivos Perdidos
 
----
+A pasta `raw/` contém três documentos, cada um exigindo um tratamento diferente:
 
-## 👤 Identificação
+| Arquivo | Formato real | O que precisa acontecer antes de virar texto pesquisável |
+|---|---|---|
+| `ata_reuniao_vendas_sa.pdf` | PDF com camada de texto, 5 páginas | Extração de texto via OCR assíncrono (documento multipágina não é aceito pela API síncrona do Textract) |
+| `ata_resultados_vendas_novos_dados.png` | Imagem escaneada, com anotação à mão | OCR de verdade (a imagem não tem texto embutido nenhum) — mesma API assíncrona do Textract |
+| `vendas_sa_dados_ficticios_laboratorio.csv` | Dado tabular, 240 linhas, 19 colunas | **Não precisa de OCR nem de virar texto corrido** — precisa de limpeza (encoding, formato monetário BR) e ir para uma tabela consultável via SQL |
 
-**Nome:**  
-Preencha aqui
+O critério de decisão foi simples: **se o conteúdo é narrativo (ata de reunião), vira texto e alimenta busca semântica (RAG). Se o conteúdo é tabular (CRM), vira tabela consultável via SQL.** Tratar o CSV como texto solto destruiria a estrutura de linhas/colunas que é exatamente o que dá valor a ele.
 
-**Data:**  
-Preencha aqui
+## Quest 2 — O Portal de Entrada na AWS
 
-**Link do repositório:**  
-Preencha aqui
+**Fluxo de ingestão:**
 
----
-
-# ✅ Quest 1: O Mapa dos Arquivos Perdidos
-
-## 1.1 Formatos encontrados na pasta `raw/`
-
-Descreva quais tipos de arquivos existem dentro da pasta `raw/`.
-
-```md
-Exemplo de como responder, com o formato e o que ele implica:
-- <extensao>: <nasce digital ou precisa de OCR?>, <o que da para extrair>
+```
+S3 (raw/) ──evento de upload──▶ Lambda
+                                    │
+                        roteia por extensão do arquivo
+                                    │
+                    ┌───────────────┴───────────────┐
+                    ▼                                ▼
+        .pdf / .png → Textract               .csv → ignorado aqui,
+        (start_document_text_detection,       tratado por um pipeline
+        assíncrono — necessário pro PDF        separado (ver abaixo)
+        multipágina)
+                    │
+                    ▼
+        S3 (processed/) — texto limpo em .txt
 ```
 
-> Abra a pasta e liste o que voce encontrou de fato. Esta quest avalia a sua
-> leitura do acervo, entao a resposta certa e a que corresponde aos arquivos.
+**Para o CSV**, o caminho é outro: um script de limpeza (pandas) detecta encoding e delimitador reais, normaliza valores monetários em formato brasileiro (`R$ 1.234,56` → `1234.56`), e o resultado sobe para um bucket próprio. Uma tabela no **Glue Data Catalog**, consultável via **Amazon Athena**, é criada com o schema real (19 colunas) e um SerDe (`OpenCSVSerde`) que respeita vírgulas dentro de texto livre — um delimitador ingênuo quebraria a linha inteira se o campo `observacao` tivesse vírgula.
 
-**Sua resposta:**
+**Falhas de processamento** ficam registradas nos logs do CloudWatch de cada Lambda (visíveis via `aws logs tail`), permitindo auditar qualquer erro de extração.
 
-```md
-Preencha aqui.
-```
+## Quest 3 — A Relíquia dos Metadados
 
----
+Depois que o texto é extraído (PDF/PNG), uma segunda Lambda chama o **Amazon Bedrock** (Nova Micro) para ler esse texto e devolver metadados estruturados em JSON: data da reunião, participantes, decisões, responsáveis e um nível de confidencialidade (Interno/Restrito/Público).
 
-## 1.2 Principais desafios encontrados
+Esses metadados são salvos numa tabela do **DynamoDB**, com o `documento_id` (caminho do S3) como chave — isso conecta cada metadado ao documento original, permitindo rastrear a origem de qualquer informação.
 
-Explique quais dificuldades esses documentos podem apresentar.
+O campo de confidencialidade foi pensado para alimentar controle de acesso: os grupos criados no **Cognito** (Comercial, RH, Diretoria) mapeiam diretamente para os níveis de confidencialidade dos documentos.
 
-```md
-Exemplo:
-- Arquivos sem padrão de nomenclatura
-- Documentos escaneados com baixa qualidade
-- Textos manuscritos ou parcialmente ilegíveis
-- Atas com estruturas diferentes
-- Informações importantes espalhadas em vários formatos
-```
+## Quest 4 — O Oráculo da Wiki Inteligente
 
-**Sua resposta:**
+**Indexação e busca semântica:** o texto em `processed/` alimenta uma **Bedrock Knowledge Base**, que cuida de chunking, geração de embeddings e armazenamento vetorial (**OpenSearch Serverless**) de forma gerenciada — sem precisar implementar esse pipeline manualmente.
 
-```md
-Preencha aqui.
-```
+**Resposta com IA:** um Lambda orquestrador recebe a pergunta do usuário e decide, por palavra-chave, entre dois caminhos:
 
----
+- **RAG** (perguntas sobre os documentos): chama `RetrieveAndGenerate` na Knowledge Base, que busca os trechos mais relevantes e gera uma resposta em linguagem natural, **sempre citando a fonte** (caminho do documento no S3).
+- **Text-to-SQL** (perguntas sobre o CRM): o Bedrock traduz a pergunta em uma query SQL válida para a tabela do Athena, executa e retorna o resultado, citando `Athena — wiki_perdida_db.reunioes_crm` como fonte.
 
-## 1.3 Informações importantes a serem extraídas
+Essa separação existe porque **RAG e SQL resolvem problemas diferentes** — perguntar "qual foi a decisão sobre X" precisa de busca semântica; perguntar "qual o valor total por região" precisa de agregação numérica exata, que um LLM não calcula de forma confiável sozinho.
 
-Liste quais informações precisam ser identificadas para transformar os documentos em conhecimento pesquisável.
+**O que a Wiki responde quando não sabe:** o prompt do modo RAG instrui explicitamente a nunca inventar — se a busca não retornar contexto relevante, a resposta é que a informação não foi encontrada nos documentos.
 
-**Sua resposta:**
+**Interface:** um frontend publicado em S3 Static Website Hosting expõe um campo de pergunta (conectado ao orquestrador via Lambda Function URL) e um painel de resultados de negócio/custo, para os dois perfis de usuário: quem quer perguntar direto e quem quer só visualizar números.
 
-```md
-Preencha aqui.
-```
+**Monitoramento, erros, custo:** logs de cada Lambda no CloudWatch, auditoria de chamadas via **CloudTrail**, e custo mensal medido de verdade (ver `estimativa_custo.md`) — o único ponto de atenção real é o piso mínimo do OpenSearch Serverless (~US$ 350/mês se deixado ligado), com recomendação de migração para S3 Vectors em produção.
 
----
-
-## 1.4 Estratégia de classificação inicial
-
-Como você classificaria os documentos sem depender de subpastas dentro de `raw/`?
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-# ✅ Quest 2: O Portal de Entrada na AWS
-
-## 2.1 Armazenamento dos arquivos brutos
-
-Explique como os arquivos da pasta `raw/` seriam enviados e armazenados na AWS.
-
-Serviços que você pode considerar:
-
-- Amazon S3
-- AWS IAM
-- AWS KMS
-- Amazon S3 Versioning
-- Amazon S3 Lifecycle
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 2.2 Preservação dos arquivos originais
-
-Explique como garantir que os arquivos originais sejam mantidos intactos e rastreáveis.
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 2.3 Extração de texto dos documentos
-
-Explique como cada tipo de arquivo seria processado.
-
-Considere:
-
-- PDFs escaneados;
-- Imagens;
-- PDFs digitais;
-- Arquivos `.txt`;
-- Arquivos `.docx`;
-- Arquivos `.md`.
-
-Serviços que você pode considerar:
-
-- Amazon Textract
-- AWS Lambda
-- AWS Step Functions
-- Amazon S3
-- Amazon CloudWatch
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 2.4 Tratamento de falhas
-
-Explique como sua solução identificaria e registraria erros de processamento.
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-# ✅ Quest 3: A Relíquia dos Metadados
-
-## 3.1 Padronização dos textos processados
-
-Explique como os textos extraídos seriam limpos, normalizados e preparados para consulta.
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 3.2 Metadados propostos
-
-Defina quais metadados você extrairia de cada documento.
-
-| Metadado | Por que ele é importante? |
-|---|---|
-| Nome do documento | Preencha aqui |
-| Tipo do documento | Preencha aqui |
-| Data identificada | Preencha aqui |
-| Tema principal | Preencha aqui |
-| Participantes | Preencha aqui |
-| Decisões tomadas | Preencha aqui |
-| Responsáveis | Preencha aqui |
-| Próximos passos | Preencha aqui |
-| Nível de confidencialidade | Preencha aqui |
-| Caminho do arquivo original | Preencha aqui |
-
-Adicione outros metadados, se necessário.
-
----
-
-## 3.3 Uso de IA para enriquecimento dos documentos
-
-Explique como o Amazon Bedrock poderia ajudar a identificar temas, decisões, responsáveis, pendências e resumos dos documentos.
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 3.4 Armazenamento dos metadados
-
-Explique onde os metadados seriam armazenados e como seriam conectados aos documentos originais.
-
-Serviços que você pode considerar:
-
-- Amazon S3
-- Amazon DynamoDB
-- AWS Glue Data Catalog
-- Amazon Bedrock Knowledge Bases
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-# ✅ Quest 4: O Oráculo da Wiki Inteligente
-
-## 4.1 Estratégia de indexação
-
-Explique como os documentos seriam divididos em trechos menores e preparados para busca semântica.
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 4.2 Busca semântica e base vetorial
-
-Explique como embeddings seriam gerados e onde seriam armazenados.
-
-Serviços que você pode considerar:
-
-- Amazon Bedrock Knowledge Bases
-- Amazon OpenSearch Serverless
-- Amazon Aurora PostgreSQL com pgvector
-- Amazon S3 Vectors
-- Modelos de embeddings no Amazon Bedrock
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 4.3 Geração de respostas com IA
-
-Explique como a Wiki responderia perguntas em linguagem natural com base nos documentos originais.
-
-Considere explicar:
-
-- Como a pergunta do usuário seria recebida;
-- Como os trechos relevantes seriam recuperados;
-- Como o Amazon Bedrock geraria a resposta;
-- Como a resposta indicaria as fontes utilizadas.
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 4.4 Interface de consulta
-
-Proponha como os usuários acessariam essa Wiki Inteligente.
-
-Serviços que você pode considerar:
-
-- Amazon Q Business
-- AWS Amplify
-- Amazon API Gateway
-- AWS Lambda
-- Amazon Cognito
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 4.5 Segurança, auditoria e monitoramento
-
-Explique como controlar acesso, proteger dados, auditar consultas e monitorar custos, erros e qualidade das respostas.
-
-Serviços que você pode considerar:
-
-- AWS IAM
-- AWS KMS
-- Amazon Cognito
-- AWS CloudTrail
-- Amazon CloudWatch
-- Amazon Macie
-- AWS Cost Explorer
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-# 🧩 Arquitetura Final da Solução
-
-Agora reúna tudo em uma visão única.
-
-## 1. Visão geral
-
-Explique em poucas linhas a ideia central da sua arquitetura.
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 2. Serviços AWS utilizados
-
-| Serviço AWS | Papel na solução |
-|---|---|
-| Amazon S3 | Preencha aqui |
-| Amazon Textract | Preencha aqui |
-| Amazon Bedrock | Preencha aqui |
-| Amazon Bedrock Knowledge Bases | Preencha aqui |
-| AWS Lambda | Preencha aqui |
-| AWS Step Functions | Preencha aqui |
-| Amazon CloudWatch | Preencha aqui |
-| AWS IAM | Preencha aqui |
-| AWS KMS | Preencha aqui |
-
-Adicione, remova ou ajuste os serviços conforme sua proposta.
-
----
-
-## 3. Fluxo de dados de ponta a ponta
-
-Descreva o caminho dos dados desde a pasta `raw/` até a Wiki Inteligente.
-
-```md
-Exemplo de estrutura:
-
-1. Arquivos estão inicialmente na pasta raw/
-2. Arquivos são enviados para o Amazon S3
-3. Documentos escaneados passam pelo Amazon Textract
-4. Arquivos digitais têm seus textos extraídos
-5. Textos são limpos e padronizados
-6. Metadados são extraídos
-7. Conteúdos são indexados em uma base pesquisável
-8. Usuário pesquisa na Wiki
-9. IA responde com base nos documentos originais
-```
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 4. Diagrama textual da arquitetura
-
-Crie um diagrama simples usando texto.
-
-```md
-Exemplo:
-
-raw/ → Amazon S3 → Lambda/Step Functions → Textract → S3 Processado → Bedrock Knowledge Bases → Interface de Consulta → Usuário Final
-```
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 5. Riscos e limitações
-
-Liste possíveis desafios da sua solução.
-
-```md
-Exemplo:
-- Documentos ilegíveis podem prejudicar a extração de texto.
-- OCR pode gerar erros em documentos com baixa qualidade.
-- Custos podem aumentar conforme o volume de documentos.
-- Metadados inferidos por IA podem precisar de validação humana.
-- Respostas geradas por IA devem sempre referenciar documentos de origem.
-```
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-## 6. Melhorias futuras
-
-Descreva como a solução poderia evoluir.
-
-```md
-Exemplo:
-- Criar uma interface web para consulta.
-- Criar um chat interno para perguntas sobre atas.
-- Adicionar controle de acesso por departamento.
-- Criar dashboard de decisões e pendências.
-- Gerar alertas automáticos sobre ações em aberto.
-- Integrar com ferramentas corporativas.
-```
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
-
----
-
-# 🧠 Checklist Final
-
-Antes de entregar, confirme se sua solução responde:
-
-- [ ] Como transformar documentos escaneados em texto?
-- [ ] Como lidar com diferentes formatos dentro da mesma pasta `raw/`?
-- [ ] Como armazenar os documentos originais?
-- [ ] Como preservar a rastreabilidade entre resposta e documento fonte?
-- [ ] Como organizar metadados?
-- [ ] Como criar busca semântica?
-- [ ] Como usar Amazon Bedrock na solução?
-- [ ] Como proteger documentos sensíveis?
-- [ ] Como monitorar falhas?
-- [ ] Como a empresa usaria essa Wiki no dia a dia?
-
----
-
-# 🏁 Conclusão
-
-Escreva uma breve conclusão defendendo sua solução como se estivesse apresentando para uma liderança técnica ou de negócio.
-
-**Sua resposta:**
-
-```md
-Preencha aqui.
-```
+**App funcionando:** http://wiki-perdida-frontend-tcg.s3-website-us-east-1.amazonaws.com
