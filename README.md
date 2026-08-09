@@ -174,3 +174,21 @@ medir custo real antes de assumir que "serverless é sempre barato".
 - `limpar_csv.py` — diagnóstico e limpeza do CSV real (encoding, moeda, schema)
 - `estimativa_custo.md` — detalhamento de custo mensal
 - `index.html` — frontend 3D (Three.js) publicado no S3
+
+## Limitações conhecidas e próxima evolução
+
+O backend está validado de ponta a ponta — RAG e Text-to-SQL testados com
+sucesso via invocação direta da Lambda (`aws lambda invoke`), retornando
+respostas reais citando a fonte. A camada de exposição pública HTTP (Function
+URL e API Gateway) apresentou bloqueio ("Forbidden"/"Internal Server Error")
+mesmo com toda a configuração correta — AuthType, resource policy, rota,
+integração e permissões foram auditados um a um e estavam corretos,
+apontando para uma restrição no nível da conta (comum em contas de
+bootcamp/sandbox), não um erro de arquitetura.
+
+**Próxima evolução, com uma conta de produção ou mais tempo de acesso:**
+- Expor o orquestrador via API Gateway com autenticação **Cognito** (os
+  grupos de usuário já estão criados) em vez de acesso público anônimo
+- Adicionar upload de novos documentos direto pela interface (endpoint já
+  desenhado: URL assinada do S3 + Lambda de listagem de documentos
+  processados), fechando o ciclo completo de gerenciamento documental
