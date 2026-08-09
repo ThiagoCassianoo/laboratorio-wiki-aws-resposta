@@ -6,7 +6,7 @@ Projeto do desafio **"Laboratório Wiki AWS"** — Bootcamp Nublify (DIO).
 
 ---
 
-## Sobre como este projeto foi construído (com honestidade)
+## Sobre como este projeto foi construído 
 
 Este projeto foi construído inteiramente em **vibe-coding**: eu não escrevi
 código na mão. Guardei todo o conteúdo didático da DIO sobre AWS/IA generativa
